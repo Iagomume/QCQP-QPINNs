@@ -1,1 +1,1 @@
-# QCQP-QPINNs
+Do the practice problems
