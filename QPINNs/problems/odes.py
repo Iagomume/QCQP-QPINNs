@@ -1,7 +1,7 @@
 """Initial value problems. Only the residual and u(0) enter training."""
 
+from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Callable, Optional
 
 import jax.numpy as jnp
 import numpy as np
@@ -15,7 +15,7 @@ class ODEProblem:
     residual_fn: Callable
     u_0: float
     x_values: jnp.ndarray
-    analytical_sol: Optional[Callable] = None
+    analytical_sol: Callable | None = None
 
 
 def make_singular_tan_ode(lamb, k, u_0, x_values):
@@ -65,12 +65,12 @@ def make_weighted_tan_ode(lam, kappa, boundary, x_values):
                       x_values, analytical_sol)
 
 
-# Iago | integrate the reference through the requested extrapolation interval
-def make_non_trivial_dyn_ode(u_0, x_values, x_test_max=None):
+# Iago | TestingIago/odes.py
+def make_non_trivial_dyn_ode(u_0, x_values):
     def residual(x, u, dudx):
         return dudx - 4.0*u + 6.0*u**2 - jnp.sin(50.0 * x) - u * jnp.cos(25.0 * x) + 0.5
 
-    x_max = float(jnp.max(x_values)) if x_test_max is None else x_test_max
+    x_max = float(jnp.max(x_values))
     sol = solve_ivp(
         lambda x, u: 4.0 * u - 6.0 * u**2 + np.sin(50.0 * x) + u * np.cos(25.0 * x) - 0.5,
         (0.0, x_max),
@@ -99,10 +99,9 @@ def make_non_trivial_dyn_ode(u_0, x_values, x_test_max=None):
 
 
 def make_problem(equation, domain):
-    """The training grid never includes the extrapolation points."""
     x_values = jnp.linspace(domain.x_min, domain.x_max, domain.num_points)
     if equation.name == "nonlinear":
-        return make_non_trivial_dyn_ode(equation.u_0, x_values, domain.x_test_max)
+        return make_non_trivial_dyn_ode(equation.u_0, x_values)
     factories = {
         "tan": make_singular_tan_ode,
         "weighted_tan": make_weighted_tan_ode,

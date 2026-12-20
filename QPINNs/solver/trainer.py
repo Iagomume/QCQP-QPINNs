@@ -1,17 +1,16 @@
 """Optax training loop for the quantum model."""
 
 from dataclasses import dataclass, replace
-from functools import cached_property
-from time import perf_counter
 
 import jax
 import jax.numpy as jnp
 import numpy as np
 import optax
 
+from ..circuits.circuit import DQC
 from ..config import ExperimentConfig
-from ..evaluation import evaluate, predict
-from ..problems.odes import ODEProblem
+from ..problems.odes import ODEProblem, make_problem
+from .boundary import apply_boundary
 from .loss import compute_L_q, total_loss
 
 
@@ -19,22 +18,18 @@ from .loss import compute_L_q, total_loss
 class TrainingResult:
     config: ExperimentConfig
     problem: ODEProblem
-    model: object
+    model: DQC
     final_params: object
     loss_history: np.ndarray
     lq_history: np.ndarray
-    training_seconds: float
 
-    def predict(self, x):
-        return predict(self.model, self.final_params, x, self.problem.u_0, self.config.training)
-
-    @cached_property
-    def evaluation(self):
-        return evaluate(self)
-
-    @property
-    def metrics(self):
-        return self.evaluation.metrics
+    # Fabian and Iago | evaluate the trained solution with the same boundary as in training.
+    def evaluate_solution(self, x):
+        x = jnp.asarray(x, dtype=jnp.float64)
+        inputs = jnp.concatenate((jnp.zeros(1), x.ravel()))
+        values = jax.vmap(self.model.evaluate, in_axes=(None, 0))(self.final_params, inputs)
+        f_x, _ = apply_boundary(values[1:], values[0], self.problem.u_0, self.config.training.boundary_mode)
+        return f_x.reshape(x.shape)
 
 
 # Fabian | Trainer structure, TestingFabian/solver/trainer.py
@@ -57,13 +52,13 @@ class Trainer:
         self._step = jax.jit(self.train_step)
         self._metrics = jax.jit(self._loss_and_quality)
 
-    def compute_loss(self, parameters):
+    def loss_function(self, parameters):
         """Return the scalar physics loss and trial solution at training points."""
         f_raw, df_dx = self.batch(parameters)
         return total_loss(f_raw, df_dx, self.x, self.problem, self.config.training)
 
     def _loss_and_quality(self, parameters):
-        loss, f_vals = self.compute_loss(parameters)
+        loss, f_vals = self.loss_function(parameters)
         return loss, compute_L_q(f_vals, self.u_exact)
 
     def train_step(self, parameters, opt_state):
@@ -77,11 +72,10 @@ class Trainer:
         train_cfg = self.config.training
         if seed is not None:
             train_cfg = replace(train_cfg, seed=seed)
-        parameters = self.model.initialize_parameters(train_cfg.seed)
+        parameters = self.model.initialize_parameters(train_cfg.seed, train_cfg.init_dtype)
         opt_state = self.optimizer.init(parameters)
         loss_history, lq_history = [], []
 
-        start = perf_counter()
         for _ in range(train_cfg.steps):
             parameters, opt_state, loss, l_q = self._step(parameters, opt_state)
             loss_history.append(loss)
@@ -92,8 +86,16 @@ class Trainer:
         loss_history.append(loss)
         lq_history.append(l_q)
         loss_history, lq_history = np.asarray(loss_history), np.asarray(lq_history)
-        elapsed = perf_counter() - start
         if not np.all(np.isfinite(loss_history)):
             raise FloatingPointError("Non-finite loss. Check the grid and learning rate.")
         return TrainingResult(replace(self.config, training=train_cfg), self.problem, self.model,
-                              parameters, loss_history, lq_history, elapsed)
+                              parameters, loss_history, lq_history)
+
+def make_trainer(config):
+    if isinstance(config, dict):
+        config = ExperimentConfig.from_dict(config)
+    model = DQC(config.circuit)
+    return Trainer(model, make_problem(config.equation, config.domain), config)
+
+def run_experiment(config):
+    return make_trainer(config).train()

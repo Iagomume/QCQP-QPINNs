@@ -26,14 +26,13 @@ def _finish(ax, xlabel, ylabel):
     return ax
 
 
-def plot_solution(results, ax=None, *, extrapolate=False, show_points=True):
+def plot_solution(results, ax=None):
     """Compare runs for the same reference solution and training interval."""
     ax = _axes(ax)
     runs = _runs(results)
     first = next(iter(runs.values()))
     domain = first.config.domain
-    end = domain.x_test_max if extrapolate else domain.x_max
-    x = np.linspace(domain.x_min, end, domain.num_eval)
+    x = np.linspace(domain.x_min, domain.x_max, 500)
     reference = first.problem.analytical_sol
     if reference is not None:
         y_exact = reference(x)
@@ -41,28 +40,19 @@ def plot_solution(results, ax=None, *, extrapolate=False, show_points=True):
 
     for label, result in runs.items():
         grid = result.config.domain
-        if (grid.x_min, grid.x_max, grid.x_test_max) != (domain.x_min, domain.x_max, domain.x_test_max):
+        if (grid.x_min, grid.x_max) != (domain.x_min, domain.x_max):
             raise ValueError("Use a common domain for a solution comparison.")
         other = result.problem.analytical_sol
         if (reference is None) != (other is None) or (
             reference is not None and not np.allclose(y_exact, other(x))
         ):
             raise ValueError("Use a separate plot for each reference solution.")
-        line, = ax.plot(x, result.predict(x), "--", linewidth=1.8, label=str(label))
-        if show_points:
-            x_train = result.problem.x_values
-            ax.scatter(x_train, result.predict(x_train), color=line.get_color(), s=13, zorder=3)
+        line, = ax.plot(x, result.evaluate_solution(x), "--", linewidth=1.8, label=str(label))
+        x_train = result.problem.x_values
+        ax.scatter(x_train, result.evaluate_solution(x_train), color=line.get_color(), s=13, zorder=3)
 
-    if extrapolate:
-        ax.axvline(domain.x_max, color="0.35", linewidth=1, linestyle=":")
-        ax.axvspan(domain.x_max, end, color="0.5", alpha=0.13, label="Extrapolation")
-    ax.set_xlim(domain.x_min, end)
+    ax.set_xlim(domain.x_min, domain.x_max)
     return _finish(ax, "$x$", r"$f_\theta(x)$")
-
-
-def plot_extrapolation(results, ax=None):
-    """Shade the unseen interval to the right of the training endpoint."""
-    return plot_solution(results, ax, extrapolate=True, show_points=False)
 
 
 def plot_loss(results, ax=None):

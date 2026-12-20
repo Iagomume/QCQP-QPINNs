@@ -10,15 +10,12 @@ def compute_L_q(f_x, u_exact):
     """Reference error, kept out of the optimisation objective."""
     return jnp.mean((f_x - u_exact) ** 2) if u_exact is not None else jnp.nan
 
-
 def MSE_loss_type(a, b):
     return (a - b)**2
-
 
 def loss_calculation(x, f_x, dfdx, problem):
     F = problem.residual_fn(x, f_x, dfdx)
     return jnp.mean(MSE_loss_type(F, 0))
-
 
 # Fabian + Iago | boundary loss and generic ODE residual
 def total_loss(f_raw, df_dx, x, problem, train_cfg):

@@ -1,4 +1,4 @@
-"""Typed settings for the shared notebook interface."""
+"""Circuit, ODE and training settings."""
 
 from dataclasses import dataclass
 from math import isfinite
@@ -32,6 +32,7 @@ class TrainConfig:
     diff_mode: str = "autodiff"
     boundary_mode: str = "floating"
     weight: float = 1.0
+    init_dtype: str = "float64"
 
     def __post_init__(self):
         if self.diff_mode not in {"autodiff", "param_shift", "full_psr"}:
@@ -44,20 +45,17 @@ class TrainConfig:
             raise ValueError("Invalid boundary weight")
 
 
-# Shared settings | training and evaluation use distinct grids
 @dataclass(frozen=True)
 class DomainConfig:
     x_min: float = 0.0
     x_max: float = 0.9
-    x_test_max: float = 0.99
     num_points: int = 20
-    num_eval: int = 400
 
     def __post_init__(self):
-        if not 0 <= self.x_min < self.x_max < self.x_test_max < 1:
-            raise ValueError("Expected 0 <= x_min < x_max < x_test_max < 1")
-        if self.num_points < 2 or self.num_eval < 2:
-            raise ValueError("Each grid needs at least two points")
+        if not 0 <= self.x_min < self.x_max < 1:
+            raise ValueError("Expected 0 <= x_min < x_max < 1")
+        if self.num_points < 2:
+            raise ValueError("The training grid needs at least two points")
 
 
 @dataclass(frozen=True)

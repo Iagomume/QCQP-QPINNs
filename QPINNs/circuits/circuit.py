@@ -11,14 +11,15 @@ from .feature_maps import apply_feature_map, get_feature_map
 
 
 # Iago | TestingIago/solver.py
-def make_params(d_layers, num_qubits, depth_b=1, seed=42):
+def make_params(d_layers, num_qubits, depth_b=1, seed=42, init_dtype="float64"):
     key = jax.random.key(seed)
     return jax.random.uniform( # Creates uniform parameter distribution for 3 gates of each qubit in each depth-d
         key,
         shape=(d_layers, depth_b, num_qubits, 3),
         minval=0.0,
         maxval=2.0 * jnp.pi,
-    )
+        dtype=init_dtype,
+    ).astype(jnp.float64)
 
 
 # Iago | TestingIago/quantum_circuit.py
@@ -48,31 +49,32 @@ def evaluate_circuit(phi, num_qubits, parameters, d_layers, ansatz, depth_b=1, N
     return jnp.real(expval)
 
 
-# Shared model interface | Fabian's DQC with configuration and explicit parameters
-class QuantumModel:
+# Fabian | TestingFabian/circuits/dqc.py
+class DQC:
     def __init__(self, config: CircuitConfig):
         self.config = config
         self.phi_fm = get_feature_map(config.feature_map)
 
-    def initialize_parameters(self, seed=42):
+    def initialize_parameters(self, seed=42, init_dtype="float64"):
         c = self.config
-        return make_params(c.d_layers, c.num_qubits, c.depth_b, seed)
+        return make_params(c.d_layers, c.num_qubits, c.depth_b, seed, init_dtype)
 
-    def build_circuit(self, parameters, angles):
+    def dqc_bare_circuit(self, angles, thetas):
         c = self.config
-        return build_circuit(angles, c.num_qubits, parameters, c.d_layers,
+        return build_circuit(angles, c.num_qubits, thetas, c.d_layers,
                              c.ansatz, c.depth_b, c.N_b)
 
-    def eval_circuit(self, phi_i, params):
+    def dqc_costfunction_tot_magnetization(self, angles, thetas):
         c = self.config
-        return evaluate_circuit(phi_i, c.num_qubits, params, c.d_layers,
+        return evaluate_circuit(angles, c.num_qubits, thetas, c.d_layers,
                                 c.ansatz, c.depth_b, c.N_b)
 
-    def evaluate(self, parameters, x):
-        return self.eval_circuit(self.phi_fm(self.config.num_qubits, x), parameters)
+    def evaluate(self, thetas, x):
+        angles = self.phi_fm(self.config.num_qubits, x)
+        return self.dqc_costfunction_tot_magnetization(angles, thetas)
 
     def prepare_batch(self, x_values, diff_mode):
-        return quantum_batch(self.eval_circuit, self.config, x_values, diff_mode)
+        return quantum_batch(self.dqc_costfunction_tot_magnetization, self.config, x_values, diff_mode)
 
     def value_and_derivative(self, parameters, x, diff_mode="autodiff"):
         """Evaluate the raw circuit and input derivative at one or more points."""
