@@ -1,0 +1,82 @@
+"""Quantum model with explicit (d_layers, depth_b, num_qubits, 3) parameters."""
+
+import jax
+import jax.numpy as jnp
+import tensorcircuit as tc
+
+from ..config import CircuitConfig
+from ..solver.differentiation import quantum_batch
+from .ansatz import alternating_block_ansatz, hea_ansatz
+from .feature_maps import apply_feature_map, get_feature_map
+
+
+# Iago | TestingIago/solver.py
+def make_params(d_layers, num_qubits, depth_b=1, seed=42):
+    key = jax.random.key(seed)
+    return jax.random.uniform( # Creates uniform parameter distribution for 3 gates of each qubit in each depth-d
+        key,
+        shape=(d_layers, depth_b, num_qubits, 3),
+        minval=0.0,
+        maxval=2.0 * jnp.pi,
+    )
+
+
+# Iago | TestingIago/quantum_circuit.py
+def build_circuit(phi, num_qubits, parameters, d_layers, ansatz, depth_b=1, N_b=3):
+    # Fabian's shape check, using the shared parameter order.
+    expected = (d_layers, depth_b, num_qubits, 3)
+    if parameters.shape != expected:
+        raise ValueError(f"Expected parameter shape {expected}, got {parameters.shape}")
+    if phi.shape != (num_qubits,):
+        raise ValueError("Expected one feature angle per qubit")
+    qc = tc.Circuit(num_qubits)
+    apply_feature_map(qc, num_qubits, phi)
+    if ansatz == "hea":
+        hea_ansatz(qc, parameters, num_qubits, d_layers)
+    elif ansatz == "aba":
+        alternating_block_ansatz(qc, parameters, num_qubits, d_layers, depth_b, N_b)
+    else:
+        raise ValueError("Ansatz not valid")
+
+    return qc
+
+
+def evaluate_circuit(phi, num_qubits, parameters, d_layers, ansatz, depth_b=1, N_b=3):
+    """Total magnetization, sum of the individual Z expectation values."""
+    qc = build_circuit(phi, num_qubits, parameters, d_layers, ansatz, depth_b, N_b)
+    expval = sum(qc.expectation((tc.gates.z(), [j])) for j in range(num_qubits))
+    return jnp.real(expval)
+
+
+# Shared model interface | Fabian's DQC with configuration and explicit parameters
+class QuantumModel:
+    def __init__(self, config: CircuitConfig):
+        self.config = config
+        self.phi_fm = get_feature_map(config.feature_map)
+
+    def initialize_parameters(self, seed=42):
+        c = self.config
+        return make_params(c.d_layers, c.num_qubits, c.depth_b, seed)
+
+    def build_circuit(self, parameters, angles):
+        c = self.config
+        return build_circuit(angles, c.num_qubits, parameters, c.d_layers,
+                             c.ansatz, c.depth_b, c.N_b)
+
+    def eval_circuit(self, phi_i, params):
+        c = self.config
+        return evaluate_circuit(phi_i, c.num_qubits, params, c.d_layers,
+                                c.ansatz, c.depth_b, c.N_b)
+
+    def evaluate(self, parameters, x):
+        return self.eval_circuit(self.phi_fm(self.config.num_qubits, x), parameters)
+
+    def prepare_batch(self, x_values, diff_mode):
+        return quantum_batch(self.eval_circuit, self.config, x_values, diff_mode)
+
+    def value_and_derivative(self, parameters, x, diff_mode="autodiff"):
+        """Evaluate the raw circuit and input derivative at one or more points."""
+        x = jnp.asarray(x, dtype=jnp.float64)
+        batch = self.prepare_batch(x.ravel(), diff_mode)
+        f_raw, df_dx = batch(parameters)
+        return f_raw.reshape(x.shape), df_dx.reshape(x.shape)
