@@ -13,6 +13,9 @@ class CircuitConfig:
     depth_b: int = 1
     N_b: int = 3
     feature_map: str = "ChebT"
+    evolution: str | None = None
+    evolution_time: float = 2.0
+    evolution_seed: int = 0
 
     def __post_init__(self):
         if self.ansatz not in {"hea", "aba"}:
@@ -21,6 +24,10 @@ class CircuitConfig:
             raise ValueError("Qubit counts, depths and block widths must be positive")
         if self.ansatz == "hea" and self.depth_b != 1:
             raise ValueError("HEA uses d_layers for depth. Set depth_b=1")
+        if self.evolution not in {None, "ising", "heisenberg"}:
+            raise ValueError("Choose None, 'ising', or 'heisenberg' for evolution")
+        if self.evolution is not None and (not isfinite(self.evolution_time) or self.evolution_time < 0):
+            raise ValueError("Evolution time must be finite and >= 0 when enabled")
 
 
 # Iago + Fabian | one selector distinguishes input PSR from full PSR
@@ -50,12 +57,15 @@ class DomainConfig:
     x_min: float = 0.0
     x_max: float = 0.9
     num_points: int = 20
+    grid_type: str = "uniform"
 
     def __post_init__(self):
         if not 0 <= self.x_min < self.x_max < 1:
             raise ValueError("Expected 0 <= x_min < x_max < 1")
         if self.num_points < 2:
             raise ValueError("The training grid needs at least two points")
+        if self.grid_type not in {"uniform", "chebyshev", "right_clustered"}:
+            raise ValueError("Choose 'uniform', 'chebyshev', or 'right_clustered'")
 
 
 @dataclass(frozen=True)

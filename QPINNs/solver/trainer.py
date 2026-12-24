@@ -67,12 +67,15 @@ class Trainer:
         new_parameters = optax.apply_updates(parameters, updates)
         return new_parameters, opt_state, loss, l_q
 
-    def train(self, seed=None):
+    def train(self, seed=None, initial_params=None):
         """Initialise new weights and Adam state, retaining the compiled step."""
         train_cfg = self.config.training
         if seed is not None:
             train_cfg = replace(train_cfg, seed=seed)
-        parameters = self.model.initialize_parameters(train_cfg.seed, train_cfg.init_dtype)
+        if initial_params is None:
+            parameters = self.model.initialize_parameters(train_cfg.seed, train_cfg.init_dtype)
+        else:
+            parameters = jnp.asarray(initial_params, dtype=jnp.float64)
         opt_state = self.optimizer.init(parameters)
         loss_history, lq_history = [], []
 
@@ -97,5 +100,5 @@ def make_trainer(config):
     model = DQC(config.circuit)
     return Trainer(model, make_problem(config.equation, config.domain), config)
 
-def run_experiment(config):
-    return make_trainer(config).train()
+def run_experiment(config, initial_params=None):
+    return make_trainer(config).train(initial_params=initial_params)

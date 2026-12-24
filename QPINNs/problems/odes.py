@@ -98,8 +98,24 @@ def make_non_trivial_dyn_ode(u_0, x_values):
     )
 
 
+def make_grid(domain):
+    "Build collocation points on [x_min, x_max] according to domain.grid_type"
+    if domain.grid_type == "uniform":
+        return jnp.linspace(domain.x_min, domain.x_max, domain.num_points)
+    if domain.grid_type == "chebyshev": # Chebyshev-Gauss-Lobatto nodes
+        k = np.arange(domain.num_points)
+        grid = 0.5 * (domain.x_max + domain.x_min) - 0.5 * (domain.x_max - domain.x_min) * np.cos(np.pi * k / (domain.num_points - 1))
+        return grid
+    if domain.grid_type == "right_clustered": # Clustered tightly near the extrapolation boundary x_max
+        t = np.linspace(0.0, 1.0, domain.num_points)
+        grid = domain.x_min + (domain.x_max - domain.x_min) * np.sin(0.5 * np.pi * t)
+        return grid
+    raise ValueError(f"Unknown grid_type '{domain.grid_type}'")
+
+
+
 def make_problem(equation, domain):
-    x_values = jnp.linspace(domain.x_min, domain.x_max, domain.num_points)
+    x_values = make_grid(domain)
     if equation.name == "nonlinear":
         return make_non_trivial_dyn_ode(equation.u_0, x_values)
     factories = {

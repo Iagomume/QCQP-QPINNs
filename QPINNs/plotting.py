@@ -26,13 +26,15 @@ def _finish(ax, xlabel, ylabel):
     return ax
 
 
-def plot_solution(results, ax=None):
+def plot_solution(results, ax=None, x_range=None):
     """Compare runs for the same reference solution and training interval."""
     ax = _axes(ax)
     runs = _runs(results)
     first = next(iter(runs.values()))
     domain = first.config.domain
-    x = np.linspace(domain.x_min, domain.x_max, 500)
+    x_min, x_max = (domain.x_min, domain.x_max) if x_range is None else x_range
+    x = np.linspace(x_min, x_max, 500)
+
     reference = first.problem.analytical_sol
     if reference is not None:
         y_exact = reference(x)
@@ -40,18 +42,25 @@ def plot_solution(results, ax=None):
 
     for label, result in runs.items():
         grid = result.config.domain
-        if (grid.x_min, grid.x_max) != (domain.x_min, domain.x_max):
+        if x_range is None and (grid.x_min, grid.x_max) != (domain.x_min, domain.x_max):
             raise ValueError("Use a common domain for a solution comparison.")
         other = result.problem.analytical_sol
-        if (reference is None) != (other is None) or (
-            reference is not None and not np.allclose(y_exact, other(x))
-        ):
+        if (reference is None) != (other is None) or (reference is not None and not np.allclose(y_exact, other(x))):
             raise ValueError("Use a separate plot for each reference solution.")
-        line, = ax.plot(x, result.evaluate_solution(x), "--", linewidth=1.8, label=str(label))
-        x_train = result.problem.x_values
-        ax.scatter(x_train, result.evaluate_solution(x_train), color=line.get_color(), s=13, zorder=3)
+        ax.plot(x, result.evaluate_solution(x), "--", linewidth=1.8, label=str(label))
 
-    ax.set_xlim(domain.x_min, domain.x_max)
+    same_train = all(
+        (r.config.domain.x_min, r.config.domain.x_max) == (domain.x_min, domain.x_max)
+        for r in runs.values()
+    )
+    if same_train and x_max > domain.x_max:
+        ax.axvline(domain.x_max, color="gray", linestyle=":", linewidth=1.3, label="Train limit")
+        ax.axvspan(domain.x_max, x_max, color="gray", alpha=0.08)
+    if same_train and x_min < domain.x_min:
+        ax.axvline(domain.x_min, color="gray", linestyle=":", linewidth=1.3)
+        ax.axvspan(x_min, domain.x_min, color="gray", alpha=0.08)
+
+    ax.set_xlim(x_min, x_max)
     return _finish(ax, "$x$", r"$f_\theta(x)$")
 
 
